@@ -38,8 +38,11 @@ jobs:
 
       - name: Resolve processing count
         id: config
+        env:
+          REQUESTED_COUNT: ${{ github.event.inputs.count }}
         run: |
-          COUNT='${{ github.event.inputs.count }}'
+          # 输入通过环境传递，不能作为脚本片段执行。
+          COUNT="$REQUESTED_COUNT"
           if [ -z "$COUNT" ]; then
             COUNT=1
           fi
@@ -61,6 +64,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MIN_VERSION: 1.21.1
         run: |
+          # 上游读取失败时不能派发基于部分标签的发布任务。
+          set -o pipefail
           TAGS=$(git ls-remote --tags --refs https://github.com/go-gitea/gitea \
             | awk '{print $2}' \
             | sed 's#refs/tags/##' \
@@ -95,6 +100,12 @@ jobs:
             VERSION=${TAG#v}
             if git ls-remote --exit-code --heads origin "release/$VERSION" >/dev/null 2>&1; then
               continue
+            else
+              status=$?
+              if [ "$status" -ne 2 ]; then
+                echo "远端分支查询失败，停止派发" >&2
+                exit "$status"
+              fi
             fi
             printf '%s\n' "$TAG" >> .github/tmp/selected-tags.txt
             if [ "$(wc -l < .github/tmp/selected-tags.txt)" -ge "${{ steps.config.outputs.count }}" ]; then

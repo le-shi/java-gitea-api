@@ -48,7 +48,8 @@ jobs:
             echo "tag is required"
             exit 1
           fi
-          if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+          # 对整个输入进行匹配，避免把多行输入当成单个合法版本。
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "tag must be a stable version in vMAJOR.MINOR.PATCH format"
             exit 1
           fi
@@ -76,6 +77,12 @@ jobs:
             echo "exists=true" >> "$GITHUB_OUTPUT"
             echo "release/$VERSION already exists"
           else
+            # 仅退出码 2 明确表示没有匹配的引用。
+            status=$?
+            if [ "$status" -ne 2 ]; then
+              echo "远端分支查询失败，终止生成" >&2
+              exit "$status"
+            fi
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 

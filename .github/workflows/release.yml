@@ -30,7 +30,8 @@ jobs:
               *) echo "Specify an existing release tag"; exit 1 ;;
             esac
           fi
-          if ! printf '%s\n' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          # 对整个输入进行匹配，避免把多行输入当成单个合法版本。
+          if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "tag must use MAJOR.MINOR.PATCH format"
             exit 1
           fi

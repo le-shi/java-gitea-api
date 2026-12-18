@@ -44,9 +44,17 @@ jobs:
         run: |
           VERSION=$(python - <<'PY'
           import json
+          import os
+          import re
           from pathlib import Path
           data = json.loads(Path('swagger.v1.json').read_text(encoding='utf-8'))
-          print(data['info']['version'])
+          # 先对原始值校验，避免命令替换剥掉多余换行后误判成功。
+          version = data['info']['version']
+          if not isinstance(version, str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+              raise SystemExit("Swagger 版本必须是三段数字")
+          if os.environ['GITHUB_REF'] != 'refs/heads/release/' + version:
+              raise SystemExit("Swagger 版本与发布分支不一致")
+          print(version)
           PY
           )
           if [ -z "$VERSION" ]; then
@@ -136,6 +144,12 @@ jobs:
             echo "Tag $VERSION already exists on origin"
             git fetch --tags origin
           else
+            # 网络或认证异常时禁止把已有版本当作新版本。
+            status=$?
+            if [ "$status" -ne 2 ]; then
+              echo "无法确认远端标签状态" >&2
+              exit "$status"
+            fi
             git tag "$VERSION" "$RELEASE_SHA"
             git push origin "refs/tags/$VERSION"
           fi
@@ -150,9 +164,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view "$VERSION" >/dev/null 2>&1; then
+          # 只在明确查询到 404 时创建。网络失败或权限不足不能触发发布写入。
+          if response=$(gh api --include --silent "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION"); then
             echo "Release $VERSION already exists"
             exit 0
+          fi
+          if [[ ! "$response" =~ ^HTTP/[^[:space:]]+[[:space:]]404([[:space:]]|$) ]]; then
+            echo "无法查询发布记录，停止发布" >&2
+            exit 1
           fi
           gh release create "$VERSION" --verify-tag --title "$VERSION" --generate-notes
 
